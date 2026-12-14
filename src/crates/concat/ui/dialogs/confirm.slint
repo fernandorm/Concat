@@ -73,7 +73,10 @@ export component ConfirmDialog inherits Modal {
                 wrap: word-wrap;
             }
 
-            ActionPair {
+            // Made when the sheet opens, not kept from start-up: built while
+            // the action was still "", the go-ahead kept the width of no
+            // text and drew its "Delete" spilling out of a 28px box.
+            if root.data.open: ActionPair {
                 cancel-label: root.data.cancel == "" ? I18n.t("common.cancel") : root.data.cancel;
                 action-label: root.data.action;
                 danger: !root.data.calm;
