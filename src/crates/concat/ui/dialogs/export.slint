@@ -94,6 +94,10 @@ export struct ExportData {
     done-mbps: string,
     /// nothing on the timeline to export
     empty: bool,
+    /// A send-export hook is installed, so the finished file can be
+    /// handed to it; and it is running.
+    can-send: bool,
+    sending: bool,
 }
 
 // One tile of the summary block.
@@ -439,6 +443,7 @@ component ExportFooter inherits VerticalLayout {
     callback cancel();
     callback reveal();
     callback again();
+    callback send();
 
     property <bool> running: root.data.phase == ExportPhase.running;
 
@@ -541,6 +546,12 @@ component ExportFooter inherits VerticalLayout {
             glyph: Glyph.import;
             clicked => { root.reveal(); }
         }
+        if root.data.can-send: Button {
+            label: root.data.sending ? I18n.t("export.sendingToContentPilot") : I18n.t("export.sendToContentPilot");
+            glyph: Glyph.export;
+            enabled: !root.data.sending;
+            clicked => { root.send(); }
+        }
         Button {
             label: I18n.t("export.exportAgain");
             ghost: true;
@@ -608,6 +619,7 @@ export component ExportDialog inherits Rectangle {
     callback cancel();
     callback reveal();
     callback again();
+    callback send();
 
     property <bool> running: root.data.phase == ExportPhase.running;
     /// How many columns the width holds. Three groups a column wide need
@@ -846,6 +858,7 @@ export component ExportDialog inherits Rectangle {
                     cancel => { root.cancel(); }
                     reveal => { root.reveal(); }
                     again => { root.again(); }
+                    send => { root.send(); }
                 }
             }
         }

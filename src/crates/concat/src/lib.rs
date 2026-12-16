@@ -2467,6 +2467,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_export_reveal(on_window!(|state| {
         state.handle(Msg::Export(ExportMsg::Reveal));
     }));
+    app.on_export_send(on_window!(|state| {
+        state.handle(Msg::Export(ExportMsg::Send));
+    }));
     app.on_export_cancel(on_window!(|state| {
         state.handle(Msg::Export(ExportMsg::Cancel));
     }));

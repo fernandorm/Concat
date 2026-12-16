@@ -32,7 +32,7 @@ fn is_hdr(color: &ColorSpace) -> bool {
 }
 
 use crate::format::{bytes, eta};
-use crate::host::{on_ui, spawn_export};
+use crate::host::{on_ui, spawn_export, spawn_long};
 use crate::i18n::{self, t, tf};
 use crate::panes::Msg;
 use crate::platform;
@@ -63,6 +63,10 @@ pub enum ExportMsg {
     FolderChosen(String),
     /// Show the finished file in the file manager.
     Reveal,
+    /// Hand the finished file to the send-export hook; see [`sender`].
+    Send,
+    /// The hook is done: the line it printed, and whether it succeeded.
+    Sent(Result<String, String>),
     Start,
     /// Start over a file already there: the confirmation sheet's answer.
     Overwrite,
@@ -101,6 +105,11 @@ pub struct ExportPane {
     pub message: String,
     /// Where the finished file is, for Reveal.
     pub written: String,
+    /// The send-export hook, when one is installed; looked for as an
+    /// export finishes.
+    sender: Option<std::path::PathBuf>,
+    /// The hook is running.
+    sending: bool,
     /// How big the finished file came out, read off the disk: what the
     /// sheet says was written, never its own estimate.
     written_bytes: u64,
@@ -130,6 +139,8 @@ impl Default for ExportPane {
             stage: String::new(),
             message: String::new(),
             written: String::new(),
+            sender: None,
+            sending: false,
             written_bytes: 0,
             footage_bpp: None,
             started_at: None,
@@ -216,6 +227,32 @@ impl ExportPane {
                     studio.notify(&i18n::tf("export.couldNotShowFile", &[&error]), true);
                 }
             }
+            ExportMsg::Send => {
+                let Some(hook) = self.sender.clone() else {
+                    return;
+                };
+                if self.sending || self.written.is_empty() {
+                    return;
+                }
+                self.sending = true;
+                let file = self.written.clone();
+                let project = studio
+                    .session
+                    .as_ref()
+                    .map(|session| session.path().to_owned())
+                    .unwrap_or_default();
+                spawn_long(
+                    move || send(&hook, &file, &project),
+                    |studio, _, _, result| studio.handle(Msg::Export(ExportMsg::Sent(result))),
+                );
+            }
+            ExportMsg::Sent(result) => {
+                self.sending = false;
+                match result {
+                    Ok(line) => studio.notify(&line, false),
+                    Err(line) => studio.notify(&line, true),
+                }
+            }
             ExportMsg::Start => self.start(studio),
             ExportMsg::Overwrite => self.begin(studio, true),
             ExportMsg::Cancel => {
@@ -240,6 +277,7 @@ impl ExportPane {
                 self.progress = 1.0;
                 self.written_bytes = std::fs::metadata(&written).map_or(0, |meta| meta.len());
                 self.written = written;
+                self.sender = sender(&studio.host.dirs);
                 studio.notify(&t("export.exportFinished"), false);
             }
             // Cancelled: nothing to say. Asked for through the sheet, it
@@ -770,8 +808,38 @@ impl ExportPane {
             }
             .into(),
             empty: clips == 0,
+            can_send: self.sender.is_some(),
+            sending: self.sending,
         }
     }
+}
+
+/// The send-export hook: an executable named `send-export` in a `hooks`
+/// folder of the app's own directory, which uploads a finished file
+/// somewhere. Run with the file and the project folder; the last line it
+/// prints is shown, as a failure when it exits nonzero.
+fn sender(dirs: &concat_host::AppDirs) -> Option<std::path::PathBuf> {
+    let hook = dirs.config.join("hooks").join("send-export");
+    hook.is_file().then_some(hook)
+}
+
+fn send(hook: &std::path::Path, file: &str, project: &str) -> Result<String, String> {
+    let output = std::process::Command::new(hook)
+        .arg(file)
+        .arg(project)
+        .output()
+        .map_err(|error| error.to_string())?;
+    let said = |bytes: &[u8]| {
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .map(str::to_owned)
+    };
+    let line = said(&output.stdout)
+        .or_else(|| said(&output.stderr))
+        .unwrap_or_else(|| output.status.to_string());
+    if output.status.success() { Ok(line) } else { Err(line) }
 }
 
 /// The bitrate recommended for a `size` frame at `fps`, in kbps, for a

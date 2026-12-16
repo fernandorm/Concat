@@ -389,6 +389,7 @@ export component App inherits Window {
     callback export-start();
     callback export-cancel();
     callback export-reveal();
+    callback export-send();
     callback export-again();
 
     callback settings-closed();
@@ -985,6 +986,7 @@ export component App inherits Window {
         cancel => { root.export-cancel(); }
         reveal => { root.export-reveal(); }
         again => { root.export-again(); }
+        send => { root.export-send(); }
     }
 
     SettingsDialog {
